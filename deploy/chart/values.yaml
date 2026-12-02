@@ -1,0 +1,59 @@
+defaultPodOptions:
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+
+controllers:
+  main:
+    type: deployment
+    replicas: 1
+    strategy: Recreate
+    pod:
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+        runAsNonRoot: true
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+    containers:
+      app:
+        image:
+          repository: ghcr.io/orfeo42/lunch-notification
+          tag: "{{ .Chart.AppVersion }}"
+          pullPolicy: IfNotPresent
+        env:
+          RUN_AT: "20:00"
+          TIMEZONE: Europe/Rome
+          SHEET_ID: ""
+          SHEET_RANGE: "Menù!A1:H4"
+          TASKLIST_ID: "@default"
+        securityContext:
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+              - ALL
+        probes:
+          startup:
+            enabled: false
+          readiness:
+            enabled: false
+          liveness:
+            enabled: false
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            memory: 128Mi
+
+persistence:
+  secrets:
+    type: secret
+    name: lunch-notification-secrets
+    defaultMode: 0440
+    advancedMounts:
+      main:
+        app:
+          - path: /data
+            readOnly: true

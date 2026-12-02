@@ -49,26 +49,23 @@ Requires [just](https://github.com/casey/just) and Go.
 2. Open the printed URL and sign in with the Google account that owns the sheet and the tasks.
 3. On "Google hasn't verified this app" click **Advanced -> Go to lunch-notification (unsafe)**, then allow both the Sheets and Tasks permissions.
 4. The browser tab shows "Authorization complete" and `token.json` is written. The recipe sets both files to mode `600`.
-5. Copy `credentials.json` and `token.json` to the Pi in `deploy/secrets/`. Never commit them.
+5. Put `credentials.json` and `token.json` into the cluster Secret (see Deployment). Never commit them.
 
-If the job logs `invalid_grant`, the token was revoked or expired: run `just auth` again and copy the new `token.json` to the Pi.
+If the job logs `invalid_grant`, the token was revoked or expired: run `just auth` again and update the Secret in the cluster repo with the new `token.json`.
 
-## Deploy on the Pi
+## Deployment
 
-The container runs as the image's unprivileged `nonroot` user (uid 65532) and joins your user's group through `group_add`, so the secrets only need to be group-readable.
+The app runs on the owner's k3s home cluster, deployed by Flux from a separate private repo.
 
-1. Copy `deploy/compose.yaml` and `deploy/.env.example` to `~/apps/lunch-notification/` on the Pi, and `credentials.json` + `token.json` to `~/apps/lunch-notification/secrets/`.
-2. `cd ~/apps/lunch-notification && cp .env.example .env`, then set `GID` in `.env` to the output of `id -g`.
-3. `chmod 750 secrets && chmod 640 secrets/*.json`
-4. `docker compose up -d`
-5. Logs: `docker compose logs -f`. Expect `starting` and `next run scheduled`, preceded by `catch-up run` when started after `RUN_AT`.
+When a GitHub release `vX.Y.Z` is published, CI publishes the amd64 image `ghcr.io/orfeo42/lunch-notification:X.Y.Z` and the Helm chart `oci://ghcr.io/orfeo42/charts/lunch-notification:X.Y.Z`.
+
+The chart lives in `deploy/chart/` (bjw-s common library) and expects an existing Secret `lunch-notification-secrets` with keys `credentials.json` and `token.json`. After `just auth` produces a new `token.json`, the Secret in the cluster repo must be updated.
 
 ## Manual run
 
 Run once immediately, outside the schedule. It ensures tomorrow's tasks with the same config and secrets, then exits; existing tasks are not duplicated.
 
-- From your machine: `just pi-run-once` (defaults: host `raspberry`, dir `~/apps/lunch-notification`; override with `just pi-run-once <host> <dir>`).
-- On the Pi: `docker compose run --rm lunch-notification run-once`
+- From your machine: `just run-once-cluster` (default kube context `homelab`; override with `just run-once-cluster <context>`).
 
 ## Development
 

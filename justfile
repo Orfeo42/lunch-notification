@@ -13,5 +13,5 @@ auth credentials="credentials.json" token="token.json":
     GOOGLE_CREDENTIALS_FILE="{{ credentials }}" GOOGLE_TOKEN_FILE="{{ token }}" go run ./cmd/lunch-notification auth
     chmod 600 "{{ credentials }}" "{{ token }}"
 
-pi-run-once host="raspberry" dir="~/apps/lunch-notification":
-    ssh {{ host }} 'cd {{ dir }} && docker compose run --rm lunch-notification run-once'
+run-once-cluster context="homelab":
+    kubectl --context {{ context }} -n lunch-notification exec deploy/lunch-notification -- /lunch-notification run-once
