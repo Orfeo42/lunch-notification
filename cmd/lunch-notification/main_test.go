@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -17,7 +18,7 @@ import (
 	"google.golang.org/api/googleapi"
 
 	"github.com/orfeo42/lunch-notification/internal/config"
-	"github.com/orfeo42/lunch-notification/internal/gsheets"
+	"github.com/orfeo42/lunch-notification/internal/menuapi"
 )
 
 func captureLogs(t *testing.T) *bytes.Buffer {
@@ -45,13 +46,34 @@ func TestRun(t *testing.T) {
 
 func TestNewPlanSource(t *testing.T) {
 	t.Run("unknown source returns ErrUnknownSource", func(t *testing.T) {
-		_, err := newPlanSource(context.Background(), config.Config{Source: "nope"}, http.DefaultClient)
+		_, err := newPlanSource(config.Config{Source: "nope"})
 		require.ErrorIs(t, err, ErrUnknownSource)
 	})
 
-	t.Run("gsheets with empty sheet id returns ErrMissingSheetID", func(t *testing.T) {
-		_, err := newPlanSource(context.Background(), config.Config{Source: "gsheets"}, http.DefaultClient)
-		require.ErrorIs(t, err, gsheets.ErrMissingSheetID)
+	t.Run("menu with empty url returns ErrMissingURL", func(t *testing.T) {
+		_, err := newPlanSource(config.Config{Source: "menu"})
+		require.ErrorIs(t, err, menuapi.ErrMissingURL)
+	})
+
+	t.Run("menu with invalid url returns ErrInvalidURL", func(t *testing.T) {
+		_, err := newPlanSource(config.Config{Source: "menu", MenuURL: "menu.test"})
+		require.ErrorIs(t, err, menuapi.ErrInvalidURL)
+	})
+
+	t.Run("menu without credentials returns ErrMissingCredentials", func(t *testing.T) {
+		_, err := newPlanSource(config.Config{Source: "menu", MenuURL: "http://menu.test"})
+		require.ErrorIs(t, err, menuapi.ErrMissingCredentials)
+	})
+
+	t.Run("fully configured menu returns a source", func(t *testing.T) {
+		src, err := newPlanSource(config.Config{
+			Source:       "menu",
+			MenuURL:      "http://menu.test",
+			MenuUsername: "user",
+			MenuPassword: "secret",
+		})
+		require.NoError(t, err)
+		assert.NotNil(t, src)
 	})
 }
 
@@ -77,6 +99,22 @@ func TestLogRunError(t *testing.T) {
 		assert.Contains(t, buf.String(), "run failed")
 	})
 
+	t.Run("menu 503 logs warning with status", func(t *testing.T) {
+		buf := captureLogs(t)
+		logRunError(context.Background(), fmt.Errorf("wrap: %w", &menuapi.StatusError{Code: http.StatusServiceUnavailable}))
+		assert.Contains(t, buf.String(), `"level":"WARN"`)
+		assert.Contains(t, buf.String(), "run failed upstream")
+		assert.Contains(t, buf.String(), fmt.Sprintf(`"status":%d`, http.StatusServiceUnavailable))
+	})
+
+	t.Run("menu 401 logs error with status", func(t *testing.T) {
+		buf := captureLogs(t)
+		logRunError(context.Background(), fmt.Errorf("wrap: %w", &menuapi.StatusError{Code: http.StatusUnauthorized}))
+		assert.Contains(t, buf.String(), `"level":"ERROR"`)
+		assert.Contains(t, buf.String(), "run failed")
+		assert.Contains(t, buf.String(), fmt.Sprintf(`"status":%d`, http.StatusUnauthorized))
+	})
+
 	t.Run("url error logs warning", func(t *testing.T) {
 		buf := captureLogs(t)
 		logRunError(context.Background(), &url.Error{Op: "Get", URL: "http://x", Err: errors.New("boom")})
@@ -87,6 +125,13 @@ func TestLogRunError(t *testing.T) {
 		buf := captureLogs(t)
 		logRunError(context.Background(), fmt.Errorf("wrap: %w", context.DeadlineExceeded))
 		assert.Contains(t, buf.String(), `"level":"WARN"`)
+	})
+
+	t.Run("menu transport failure logs warning", func(t *testing.T) {
+		buf := captureLogs(t)
+		logRunError(context.Background(), fmt.Errorf("wrap: %w: %w", menuapi.ErrTransport, io.ErrUnexpectedEOF))
+		assert.Contains(t, buf.String(), `"level":"WARN"`)
+		assert.Contains(t, buf.String(), "run failed upstream")
 	})
 
 	t.Run("other error logs error", func(t *testing.T) {

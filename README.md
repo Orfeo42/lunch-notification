@@ -1,13 +1,15 @@
 # lunch-notification
 
-Long-running container that, once a day at RUN_AT in TIMEZONE, reads tomorrow's menu from a Google Sheet and ensures one Google Task per meal ("Pranzo: <dish>", "Cena: <dish>") due tomorrow.
+Long-running container that, once a day at RUN_AT in TIMEZONE, reads tomorrow's menu from a self-hosted menu app (menu_v2.0) over its HTTP API with basic auth, and ensures one Google Task per meal ("Pranzo: <dishes>", "Cena: <dishes>") due tomorrow.
+
+It lists the saved weeks (`GET /menu/settimane`), picks the one that covers tomorrow (a week is 7 days from its start date, which can be any weekday; if several cover it, the latest start wins), reads it (`GET /menu/settimane/{start}`) and creates one task per meal. The dishes of a meal are joined with " + " (e.g. `Pranzo: Roastbeef + Piselli e purè`). Meals with no dishes, and meals marked with 0 people, are skipped. Placeholders that the menu app saves for slots it could not fill (`Manca ...`) are kept in the task title. If no saved week covers tomorrow, no task is created and it is only logged. Google is used only for Google Tasks.
 
 It is idempotent (re-runs never duplicate tasks) and catches up on startup if today's RUN_AT already passed. Subcommands: `serve` (default), `run-once` (single immediate run) and `auth` (one-time OAuth consent).
 
 ## Architecture
 
 - Ports live in `internal/reminder`: `PlanSource` (reads the menu) and `TaskWriter` (creates the tasks).
-- Adapters: `internal/gsheets` (PlanSource) and `internal/gtasks` (TaskWriter), selected in `cmd/lunch-notification` by the `SOURCE` and `TASKS` env vars.
+- Adapters: `internal/menuapi` (PlanSource) and `internal/gtasks` (TaskWriter), selected in `cmd/lunch-notification` by the `SOURCE` and `TASKS` env vars.
 - To add a new adapter: implement `PlanSource` or `TaskWriter` in a new `internal/<name>` package.
 - Register it in the selection switch in `cmd/lunch-notification`.
 - Select it with the matching env value (`SOURCE=<name>` or `TASKS=<name>`).
@@ -18,10 +20,11 @@ It is idempotent (re-runs never duplicate tasks) and catches up on startup if to
 | --- | --- | --- |
 | RUN_AT | 20:00 | Daily run time, HH:MM |
 | TIMEZONE | Europe/Rome | IANA timezone for RUN_AT |
-| SOURCE | gsheets | Plan source adapter |
+| SOURCE | menu | Plan source adapter |
 | TASKS | gtasks | Task writer adapter |
-| SHEET_ID | none | Required for gsheets |
-| SHEET_RANGE | Menù!A1:H4 | Range holding the menu |
+| MENU_URL | none | Base URL of the menu app, e.g. `https://menu.example.com`; required for menu |
+| MENU_USERNAME | none | Basic auth user; required for menu |
+| MENU_PASSWORD | none | Basic auth password; required for menu |
 | TASKLIST_ID | @default | Google Tasks list |
 | GOOGLE_CREDENTIALS_FILE | /data/credentials.json | OAuth client JSON |
 | GOOGLE_TOKEN_FILE | /data/token.json | OAuth token written by `auth` |
@@ -31,7 +34,7 @@ It is idempotent (re-runs never duplicate tasks) and catches up on startup if to
 Free, no billing needed.
 
 1. Create a Google Cloud project.
-2. Enable the Google Sheets API and Google Tasks API, or run `gcloud services enable sheets.googleapis.com tasks.googleapis.com --project <id>`.
+2. Enable the Google Tasks API, or run `gcloud services enable tasks.googleapis.com --project <id>`.
 3. Google Auth Platform -> Overview -> Get started: app name `lunch-notification`, your email as support and contact email, audience **External**.
 4. Branding -> App domain (required to publish), served by GitHub Pages from `docs/` on `main`. Leave the app logo empty: uploading one triggers verification.
    - Application home page: `https://orfeo42.github.io/-lunch-notification/`
@@ -46,8 +49,8 @@ Free, no billing needed.
 Requires [just](https://github.com/casey/just) and Go.
 
 1. Run `just auth` from the repo root. Paths default to `credentials.json` and `token.json`; override with `just auth <credentials> <token>`.
-2. Open the printed URL and sign in with the Google account that owns the sheet and the tasks.
-3. On "Google hasn't verified this app" click **Advanced -> Go to lunch-notification (unsafe)**, then allow both the Sheets and Tasks permissions.
+2. Open the printed URL and sign in with the Google account that owns the tasks.
+3. On "Google hasn't verified this app" click **Advanced -> Go to lunch-notification (unsafe)**, then allow the Tasks permission.
 4. The browser tab shows "Authorization complete" and `token.json` is written. The recipe sets both files to mode `600`.
 5. Put `credentials.json` and `token.json` into the cluster Secret (see Deployment). Never commit them.
 
@@ -59,7 +62,13 @@ The app runs on the owner's k3s home cluster, deployed by Flux from a separate p
 
 When a GitHub release `vX.Y.Z` is published, CI publishes the amd64 image `ghcr.io/orfeo42/lunch-notification:X.Y.Z` and the Helm chart `oci://ghcr.io/orfeo42/charts/lunch-notification:X.Y.Z`.
 
-The chart lives in `deploy/chart/` (bjw-s common library) and expects an existing Secret `lunch-notification-secrets` with keys `credentials.json` and `token.json`. After `just auth` produces a new `token.json`, the Secret in the cluster repo must be updated.
+The chart lives in `deploy/chart/` (bjw-s common library) and expects an existing Secret `lunch-notification-secrets` with keys `credentials.json`, `token.json`, `menu-username` and `menu-password`. `MENU_URL` is set in the cluster values. After `just auth` produces a new `token.json`, the Secret in the cluster repo must be updated.
+
+### Upgrading from 1.0.0
+
+1. In the cluster repo, make all of these in the same change: add `menu-username` and `menu-password` to the Secret, replace `SHEET_ID` with `MENU_URL` in the cluster values (use `https://`, so that the password is not sent in clear text) and bump the chart version. Without the two keys the new pod does not start.
+2. Roll out before RUN_AT. A start after RUN_AT runs the job at once, and tasks already created from the old source for tomorrow stay next to the new ones because their titles differ.
+3. A token issued by 1.0.0 keeps the old Google Sheets read permission. It keeps working. To drop that permission, revoke the app in the Google Account's third-party connections, run `just auth` again and update the Secret.
 
 ## Manual run
 

@@ -14,13 +14,12 @@ import (
 
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
-	"google.golang.org/api/sheets/v4"
 	"google.golang.org/api/tasks/v1"
 
 	"github.com/orfeo42/lunch-notification/internal/config"
 	"github.com/orfeo42/lunch-notification/internal/googleauth"
-	"github.com/orfeo42/lunch-notification/internal/gsheets"
 	"github.com/orfeo42/lunch-notification/internal/gtasks"
+	"github.com/orfeo42/lunch-notification/internal/menuapi"
 	"github.com/orfeo42/lunch-notification/internal/reminder"
 	"github.com/orfeo42/lunch-notification/internal/schedule"
 )
@@ -35,22 +34,29 @@ const (
 	ErrUnknownCommand sentinelError = "unknown command"
 )
 
+const (
+	exitFailure = 1
+	exitUsage   = 2
+)
+
+const menuTimeout = 30 * time.Second
+
 func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	err := run(ctx, os.Args[1:])
-	if err == nil {
-		return
+	if err != nil {
+		slog.ErrorContext(ctx, "fatal", slog.Any("error", err))
 	}
-	slog.ErrorContext(ctx, "fatal", slog.Any("error", err))
 	stop()
 	if errors.Is(err, ErrUnknownCommand) {
-		os.Exit(2)
+		os.Exit(exitUsage)
 	}
-	os.Exit(1)
+	if err != nil {
+		os.Exit(exitFailure)
+	}
 }
 
 func run(ctx context.Context, args []string) error {
@@ -128,7 +134,7 @@ func newService(ctx context.Context, cfg config.Config) (*reminder.Service, erro
 	if err != nil {
 		return nil, fmt.Errorf("google client: %w", err)
 	}
-	src, err := newPlanSource(ctx, cfg, httpClient)
+	src, err := newPlanSource(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("plan source: %w", err)
 	}
@@ -139,16 +145,16 @@ func newService(ctx context.Context, cfg config.Config) (*reminder.Service, erro
 	return reminder.New(src, dst), nil
 }
 
-func newPlanSource(ctx context.Context, cfg config.Config, httpClient *http.Client) (reminder.PlanSource, error) {
+func newPlanSource(cfg config.Config) (reminder.PlanSource, error) {
 	switch cfg.Source {
-	case "gsheets":
-		svc, err := sheets.NewService(ctx, option.WithHTTPClient(httpClient))
+	case "menu":
+		src, err := menuapi.New(&http.Client{Timeout: menuTimeout}, menuapi.Config{
+			BaseURL:  cfg.MenuURL,
+			Username: cfg.MenuUsername,
+			Password: cfg.MenuPassword,
+		})
 		if err != nil {
-			return nil, fmt.Errorf("sheets service: %w", err)
-		}
-		src, err := gsheets.New(svc, cfg.SheetID, cfg.SheetRange)
-		if err != nil {
-			return nil, fmt.Errorf("gsheets source: %w", err)
+			return nil, fmt.Errorf("menu source: %w", err)
 		}
 		return src, nil
 	default:
@@ -179,8 +185,17 @@ func logRunError(ctx context.Context, err error) {
 		slog.ErrorContext(ctx, "run failed", slog.Any("error", err))
 		return
 	}
+	var statusErr *menuapi.StatusError
+	if errors.As(err, &statusErr) {
+		if statusErr.Code >= http.StatusInternalServerError {
+			slog.WarnContext(ctx, "run failed upstream", slog.Any("error", err), slog.Int("status", statusErr.Code))
+			return
+		}
+		slog.ErrorContext(ctx, "run failed", slog.Any("error", err), slog.Int("status", statusErr.Code))
+		return
+	}
 	var urlErr *url.Error
-	if errors.As(err, &urlErr) || errors.Is(err, context.DeadlineExceeded) {
+	if errors.Is(err, menuapi.ErrTransport) || errors.As(err, &urlErr) || errors.Is(err, context.DeadlineExceeded) {
 		slog.WarnContext(ctx, "run failed upstream", slog.Any("error", err))
 		return
 	}

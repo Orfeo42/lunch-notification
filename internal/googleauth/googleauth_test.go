@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2"
+	"google.golang.org/api/tasks/v1"
 )
 
 func writeCredentials(t *testing.T, tokenURI string) string {
@@ -36,7 +37,7 @@ func writeToken(t *testing.T, tok oauth2.Token) string {
 func TestClient(t *testing.T) {
 	t.Run("valid files send bearer token", func(t *testing.T) {
 		var got string
-		api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		api := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 			got = r.Header.Get("Authorization")
 		}))
 		defer api.Close()
@@ -127,13 +128,19 @@ func TestAuthorize(t *testing.T) {
 		creds := writeCredentials(t, tokenSrv.URL)
 		tokenFile := filepath.Join(t.TempDir(), "token.json")
 		done := make(chan error, 1)
+		var prompted string
 
 		err := Authorize(t.Context(), creds, tokenFile, func(authURL string) {
+			prompted = authURL
 			go callback(t.Context(), authURL, "", done)
 		})
 		require.NoError(t, err)
 		require.NoError(t, <-done)
 		assert.NotEmpty(t, verifier)
+
+		u, err := url.Parse(prompted)
+		require.NoError(t, err)
+		assert.Equal(t, []string{tasks.TasksScope}, u.Query()["scope"])
 
 		info, err := os.Stat(tokenFile)
 		require.NoError(t, err)

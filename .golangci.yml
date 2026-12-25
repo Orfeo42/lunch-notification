@@ -96,6 +96,9 @@ linters:
       statements: 40
     gocognit:
       min-complexity: 15
+    misspell:
+      ignore-rules:
+        - momento
     nakedret:
       max-func-lines: 0
     nestif:
