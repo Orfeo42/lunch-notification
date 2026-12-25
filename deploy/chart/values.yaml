@@ -24,8 +24,17 @@ controllers:
         env:
           RUN_AT: "20:00"
           TIMEZONE: Europe/Rome
-          SHEET_ID: ""
-          SHEET_RANGE: "Menù!A1:H4"
+          MENU_URL: ""
+          MENU_USERNAME:
+            valueFrom:
+              secretKeyRef:
+                name: lunch-notification-secrets
+                key: menu-username
+          MENU_PASSWORD:
+            valueFrom:
+              secretKeyRef:
+                name: lunch-notification-secrets
+                key: menu-password
           TASKLIST_ID: "@default"
         securityContext:
           readOnlyRootFilesystem: true

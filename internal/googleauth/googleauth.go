@@ -14,7 +14,6 @@ import (
 
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
-	"google.golang.org/api/sheets/v4"
 	"google.golang.org/api/tasks/v1"
 )
 
@@ -41,7 +40,7 @@ type callbackResult struct {
 }
 
 func scopes() []string {
-	return []string{tasks.TasksScope, sheets.SpreadsheetsReadonlyScope}
+	return []string{tasks.TasksScope}
 }
 
 func loadConfig(credentialsFile string) (*oauth2.Config, error) {
@@ -80,17 +79,32 @@ func Authorize(ctx context.Context, credentialsFile, tokenFile string, prompt fu
 	if err != nil {
 		return err
 	}
+	verifier := oauth2.GenerateVerifier()
+	code, err := authorizationCode(ctx, cfg, verifier, prompt)
+	if err != nil {
+		return err
+	}
+	tok, err := cfg.Exchange(ctx, code, oauth2.VerifierOption(verifier))
+	if err != nil {
+		return fmt.Errorf("exchange code: %w", err)
+	}
+	if tok.RefreshToken == "" {
+		return ErrMissingRefreshToken
+	}
+	return saveToken(ctx, tokenFile, tok)
+}
+
+func authorizationCode(ctx context.Context, cfg *oauth2.Config, verifier string, prompt func(authURL string)) (string, error) {
 	raw := make([]byte, stateBytes)
 	if _, err := rand.Read(raw); err != nil {
-		return fmt.Errorf("generate state: %w", err)
+		return "", fmt.Errorf("generate state: %w", err)
 	}
 	state := base64.RawURLEncoding.EncodeToString(raw)
-	verifier := oauth2.GenerateVerifier()
 
 	var lc net.ListenConfig
 	listener, err := lc.Listen(ctx, "tcp", "127.0.0.1:0")
 	if err != nil {
-		return fmt.Errorf("listen on loopback: %w", err)
+		return "", fmt.Errorf("listen on loopback: %w", err)
 	}
 	cfg.RedirectURL = "http://" + listener.Addr().String()
 
@@ -118,19 +132,15 @@ func Authorize(ctx context.Context, credentialsFile, tokenFile string, prompt fu
 	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownLimit)
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
-		return fmt.Errorf("shutdown callback server: %w", err)
+		return "", fmt.Errorf("shutdown callback server: %w", err)
 	}
 	if result.err != nil {
-		return result.err
+		return "", result.err
 	}
+	return result.code, nil
+}
 
-	tok, err := cfg.Exchange(ctx, result.code, oauth2.VerifierOption(verifier))
-	if err != nil {
-		return fmt.Errorf("exchange code: %w", err)
-	}
-	if tok.RefreshToken == "" {
-		return ErrMissingRefreshToken
-	}
+func saveToken(ctx context.Context, tokenFile string, tok *oauth2.Token) error {
 	b, err := json.Marshal(tok)
 	if err != nil {
 		return fmt.Errorf("encode token: %w", err)

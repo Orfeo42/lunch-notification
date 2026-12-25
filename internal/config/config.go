@@ -12,10 +12,11 @@ import (
 type Config struct {
 	RunAt                 schedule.Clock `env:"RUN_AT"                  envDefault:"20:00"`
 	Timezone              time.Location  `env:"TIMEZONE"                envDefault:"Europe/Rome"`
-	Source                string         `env:"SOURCE"                  envDefault:"gsheets"`
+	Source                string         `env:"SOURCE"                  envDefault:"menu"`
 	Tasks                 string         `env:"TASKS"                   envDefault:"gtasks"`
-	SheetID               string         `env:"SHEET_ID"`
-	SheetRange            string         `env:"SHEET_RANGE"             envDefault:"Menù!A1:H4"`
+	MenuURL               string         `env:"MENU_URL"`
+	MenuUsername          string         `env:"MENU_USERNAME"`
+	MenuPassword          string         `env:"MENU_PASSWORD"`
 	TasklistID            string         `env:"TASKLIST_ID"             envDefault:"@default"`
 	GoogleCredentialsFile string         `env:"GOOGLE_CREDENTIALS_FILE" envDefault:"/data/credentials.json"`
 	GoogleTokenFile       string         `env:"GOOGLE_TOKEN_FILE"       envDefault:"/data/token.json"`
