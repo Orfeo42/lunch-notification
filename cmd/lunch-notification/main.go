@@ -195,7 +195,7 @@ func logRunError(ctx context.Context, err error) {
 		return
 	}
 	var urlErr *url.Error
-	if errors.As(err, &urlErr) || errors.Is(err, context.DeadlineExceeded) {
+	if errors.Is(err, menuapi.ErrTransport) || errors.As(err, &urlErr) || errors.Is(err, context.DeadlineExceeded) {
 		slog.WarnContext(ctx, "run failed upstream", slog.Any("error", err))
 		return
 	}

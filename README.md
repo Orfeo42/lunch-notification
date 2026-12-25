@@ -2,7 +2,7 @@
 
 Long-running container that, once a day at RUN_AT in TIMEZONE, reads tomorrow's menu from a self-hosted menu app (menu_v2.0) over its HTTP API with basic auth, and ensures one Google Task per meal ("Pranzo: <dishes>", "Cena: <dishes>") due tomorrow.
 
-It lists the saved weeks (`GET /menu/settimane`), picks the one that covers tomorrow (a week is 7 days from its start date, which can be any weekday; if several cover it, the latest start wins), reads it (`GET /menu/settimane/{start}`) and creates one task per meal. The dishes of a meal are joined with " + " (e.g. `Pranzo: Roastbeef + Piselli e purè`). Meals with no dishes, and meals marked with 0 people, are skipped. If no saved week covers tomorrow, no task is created and it is only logged. Google is used only for Google Tasks.
+It lists the saved weeks (`GET /menu/settimane`), picks the one that covers tomorrow (a week is 7 days from its start date, which can be any weekday; if several cover it, the latest start wins), reads it (`GET /menu/settimane/{start}`) and creates one task per meal. The dishes of a meal are joined with " + " (e.g. `Pranzo: Roastbeef + Piselli e purè`). Meals with no dishes, and meals marked with 0 people, are skipped. Placeholders that the menu app saves for slots it could not fill (`Manca ...`) are kept in the task title. If no saved week covers tomorrow, no task is created and it is only logged. Google is used only for Google Tasks.
 
 It is idempotent (re-runs never duplicate tasks) and catches up on startup if today's RUN_AT already passed. Subcommands: `serve` (default), `run-once` (single immediate run) and `auth` (one-time OAuth consent).
 
@@ -63,6 +63,12 @@ The app runs on the owner's k3s home cluster, deployed by Flux from a separate p
 When a GitHub release `vX.Y.Z` is published, CI publishes the amd64 image `ghcr.io/orfeo42/lunch-notification:X.Y.Z` and the Helm chart `oci://ghcr.io/orfeo42/charts/lunch-notification:X.Y.Z`.
 
 The chart lives in `deploy/chart/` (bjw-s common library) and expects an existing Secret `lunch-notification-secrets` with keys `credentials.json`, `token.json`, `menu-username` and `menu-password`. `MENU_URL` is set in the cluster values. After `just auth` produces a new `token.json`, the Secret in the cluster repo must be updated.
+
+### Upgrading from 1.0.0
+
+1. In the cluster repo, make all of these in the same change: add `menu-username` and `menu-password` to the Secret, replace `SHEET_ID` with `MENU_URL` in the cluster values (use `https://`, so that the password is not sent in clear text) and bump the chart version. Without the two keys the new pod does not start.
+2. Roll out before RUN_AT. A start after RUN_AT runs the job at once, and tasks already created from the old source for tomorrow stay next to the new ones because their titles differ.
+3. A token issued by 1.0.0 keeps the old Google Sheets read permission. It keeps working. To drop that permission, revoke the app in the Google Account's third-party connections, run `just auth` again and update the Secret.
 
 ## Manual run
 

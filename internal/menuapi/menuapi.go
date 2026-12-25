@@ -23,6 +23,8 @@ func (e sentinelError) Error() string { return string(e) }
 
 const (
 	ErrMissingURL         sentinelError = "missing menu url"
+	ErrInvalidURL         sentinelError = "invalid menu url"
+	ErrTransport          sentinelError = "menu api transport failure"
 	ErrMissingCredentials sentinelError = "missing menu user or password"
 	ErrDayNotInWeek       sentinelError = "day not found in saved week"
 )
@@ -78,6 +80,10 @@ type week struct {
 func New(client *http.Client, cfg Config) (*Source, error) {
 	if cfg.BaseURL == "" {
 		return nil, ErrMissingURL
+	}
+	base, err := url.Parse(cfg.BaseURL)
+	if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.Host == "" {
+		return nil, ErrInvalidURL
 	}
 	if cfg.Username == "" || cfg.Password == "" {
 		return nil, ErrMissingCredentials
@@ -186,7 +192,7 @@ func (s *Source) get(ctx context.Context, endpoint string) ([]byte, error) {
 
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("call menu api: %w", err)
+		return nil, fmt.Errorf("call menu api: %w: %w", ErrTransport, err)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("call menu api: %w",
@@ -194,7 +200,7 @@ func (s *Source) get(ctx context.Context, endpoint string) ([]byte, error) {
 	}
 	body, err := io.ReadAll(resp.Body)
 	if err := errors.Join(err, resp.Body.Close()); err != nil {
-		return nil, fmt.Errorf("read menu api response: %w", err)
+		return nil, fmt.Errorf("read menu api response: %w: %w", ErrTransport, err)
 	}
 	return body, nil
 }

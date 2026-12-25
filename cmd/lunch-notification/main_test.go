@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -52,6 +53,11 @@ func TestNewPlanSource(t *testing.T) {
 	t.Run("menu with empty url returns ErrMissingURL", func(t *testing.T) {
 		_, err := newPlanSource(config.Config{Source: "menu"})
 		require.ErrorIs(t, err, menuapi.ErrMissingURL)
+	})
+
+	t.Run("menu with invalid url returns ErrInvalidURL", func(t *testing.T) {
+		_, err := newPlanSource(config.Config{Source: "menu", MenuURL: "menu.test"})
+		require.ErrorIs(t, err, menuapi.ErrInvalidURL)
 	})
 
 	t.Run("menu without credentials returns ErrMissingCredentials", func(t *testing.T) {
@@ -119,6 +125,13 @@ func TestLogRunError(t *testing.T) {
 		buf := captureLogs(t)
 		logRunError(context.Background(), fmt.Errorf("wrap: %w", context.DeadlineExceeded))
 		assert.Contains(t, buf.String(), `"level":"WARN"`)
+	})
+
+	t.Run("menu transport failure logs warning", func(t *testing.T) {
+		buf := captureLogs(t)
+		logRunError(context.Background(), fmt.Errorf("wrap: %w: %w", menuapi.ErrTransport, io.ErrUnexpectedEOF))
+		assert.Contains(t, buf.String(), `"level":"WARN"`)
+		assert.Contains(t, buf.String(), "run failed upstream")
 	})
 
 	t.Run("other error logs error", func(t *testing.T) {

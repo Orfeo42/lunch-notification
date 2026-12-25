@@ -3,6 +3,7 @@ package menuapi
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -108,6 +109,30 @@ func TestNew(t *testing.T) {
 	t.Run("missing url", func(t *testing.T) {
 		src, err := New(http.DefaultClient, Config{Username: testUser, Password: testPassword})
 		require.ErrorIs(t, err, ErrMissingURL)
+		assert.Nil(t, src)
+	})
+
+	t.Run("url without scheme", func(t *testing.T) {
+		src, err := New(http.DefaultClient, Config{BaseURL: "menu.example.com", Username: testUser, Password: testPassword})
+		require.ErrorIs(t, err, ErrInvalidURL)
+		assert.Nil(t, src)
+	})
+
+	t.Run("url with unsupported scheme", func(t *testing.T) {
+		src, err := New(http.DefaultClient, Config{BaseURL: "ftp://menu", Username: testUser, Password: testPassword})
+		require.ErrorIs(t, err, ErrInvalidURL)
+		assert.Nil(t, src)
+	})
+
+	t.Run("url without host", func(t *testing.T) {
+		src, err := New(http.DefaultClient, Config{BaseURL: "http:///menu", Username: testUser, Password: testPassword})
+		require.ErrorIs(t, err, ErrInvalidURL)
+		assert.Nil(t, src)
+	})
+
+	t.Run("unparseable url", func(t *testing.T) {
+		src, err := New(http.DefaultClient, Config{BaseURL: "http://[bad", Username: testUser, Password: testPassword})
+		require.ErrorIs(t, err, ErrInvalidURL)
 		assert.Nil(t, src)
 	})
 
@@ -310,6 +335,7 @@ func TestDayPlan(t *testing.T) {
 		var statusErr *StatusError
 		require.ErrorAs(t, err, &statusErr)
 		assert.Equal(t, http.StatusServiceUnavailable, statusErr.Code)
+		assert.NotErrorIs(t, err, ErrTransport)
 	})
 
 	t.Run("unreachable server returns url error", func(t *testing.T) {
@@ -321,6 +347,22 @@ func TestDayPlan(t *testing.T) {
 		_, err = src.DayPlan(context.Background(), date(t, mondayStart))
 		var urlErr *url.Error
 		require.ErrorAs(t, err, &urlErr)
+		require.ErrorIs(t, err, ErrTransport)
+	})
+
+	t.Run("truncated body returns transport error", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+			rw.Header().Set("Content-Length", "64")
+			_, err := rw.Write([]byte("["))
+			assert.NoError(t, err)
+		}))
+		t.Cleanup(srv.Close)
+		src, err := New(srv.Client(), Config{BaseURL: srv.URL, Username: testUser, Password: testPassword})
+		require.NoError(t, err)
+
+		_, err = src.DayPlan(context.Background(), date(t, mondayStart))
+		require.ErrorIs(t, err, ErrTransport)
+		require.ErrorIs(t, err, io.ErrUnexpectedEOF)
 	})
 
 	t.Run("invalid week list json returns error", func(t *testing.T) {
