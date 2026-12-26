@@ -27,7 +27,7 @@ func (e sentinelError) Error() string { return string(e) }
 const (
 	ErrMissingURL         sentinelError = "missing menu url"
 	ErrInvalidURL         sentinelError = "invalid menu url"
-	ErrTransport          sentinelError = "menu api transport failure"
+	ErrTransport          sentinelError = "transport failure"
 	ErrMissingTokenURL    sentinelError = "missing menu token url"
 	ErrInvalidTokenURL    sentinelError = "invalid menu token url"
 	ErrMissingCredentials sentinelError = "missing menu client id or secret"
@@ -215,7 +215,7 @@ func (s *Source) get(ctx context.Context, endpoint string) ([]byte, error) {
 	if err != nil {
 		var rejected *oauth2.RetrieveError
 		if errors.As(err, &rejected) {
-			return nil, fmt.Errorf("fetch menu token: refused with code %q: %w",
+			return nil, fmt.Errorf("fetch menu token: error code %q: %w",
 				rejected.ErrorCode, &StatusError{Code: rejected.Response.StatusCode})
 		}
 		var urlErr *url.Error

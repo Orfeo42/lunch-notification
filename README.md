@@ -67,7 +67,7 @@ The chart lives in `deploy/chart/` (bjw-s common library) and expects two existi
 
 ### Upgrading from 2.0.0
 
-The menu app must accept this app's Keycloak token from the moment the new version runs. Its login proxy must let bearer tokens through (oauth2-proxy `skip-jwt-bearer-tokens`), and the token must carry the menu client in its audience and the menu access role. While menu still asks for HTTP Basic, every run of the new version fails with 401; once menu is behind the login proxy, every run of 2.0.0 does. A failed run is not retried until the next day, so switch both in the same change and check with `just run-once-cluster`.
+The menu app must accept this app's Keycloak token from the moment the new version runs. Its login proxy must let bearer tokens through (oauth2-proxy `skip-jwt-bearer-tokens`), and the token must carry the menu client in its audience and the menu access role. The Keycloak client must not have the `email` scope: with it the token says that the e-mail address is not verified, and oauth2-proxy refuses it. While menu still asks for HTTP Basic, every run of the new version fails with 401; once menu is behind the login proxy, every run of 2.0.0 does. A failed run is not retried until the next day, so switch both in the same change and check with `just run-once-cluster`.
 
 In the cluster repo, make all of these in the same change: create the Secret `lunch-notification-oidc` with `client-id` and `client-secret`, set `MENU_TOKEN_URL` in the cluster values, remove `menu-username` and `menu-password` from `lunch-notification-secrets` and bump the chart version. Without the new Secret the new pod does not start.
 
