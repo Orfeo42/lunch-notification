@@ -25,16 +25,17 @@ controllers:
           RUN_AT: "20:00"
           TIMEZONE: Europe/Rome
           MENU_URL: ""
-          MENU_USERNAME:
+          MENU_TOKEN_URL: ""
+          MENU_CLIENT_ID:
             valueFrom:
               secretKeyRef:
-                name: lunch-notification-secrets
-                key: menu-username
-          MENU_PASSWORD:
+                name: lunch-notification-oidc
+                key: client-id
+          MENU_CLIENT_SECRET:
             valueFrom:
               secretKeyRef:
-                name: lunch-notification-secrets
-                key: menu-password
+                name: lunch-notification-oidc
+                key: client-secret
           TASKLIST_ID: "@default"
         securityContext:
           readOnlyRootFilesystem: true

@@ -46,31 +46,41 @@ func TestRun(t *testing.T) {
 
 func TestNewPlanSource(t *testing.T) {
 	t.Run("unknown source returns ErrUnknownSource", func(t *testing.T) {
-		_, err := newPlanSource(config.Config{Source: "nope"})
+		_, err := newPlanSource(context.Background(), config.Config{Source: "nope"})
 		require.ErrorIs(t, err, ErrUnknownSource)
 	})
 
 	t.Run("menu with empty url returns ErrMissingURL", func(t *testing.T) {
-		_, err := newPlanSource(config.Config{Source: "menu"})
+		_, err := newPlanSource(context.Background(), config.Config{Source: "menu"})
 		require.ErrorIs(t, err, menuapi.ErrMissingURL)
 	})
 
 	t.Run("menu with invalid url returns ErrInvalidURL", func(t *testing.T) {
-		_, err := newPlanSource(config.Config{Source: "menu", MenuURL: "menu.test"})
+		_, err := newPlanSource(context.Background(), config.Config{Source: "menu", MenuURL: "menu.test"})
 		require.ErrorIs(t, err, menuapi.ErrInvalidURL)
 	})
 
+	t.Run("menu without token url returns ErrMissingTokenURL", func(t *testing.T) {
+		_, err := newPlanSource(context.Background(), config.Config{Source: "menu", MenuURL: "http://menu.test"})
+		require.ErrorIs(t, err, menuapi.ErrMissingTokenURL)
+	})
+
 	t.Run("menu without credentials returns ErrMissingCredentials", func(t *testing.T) {
-		_, err := newPlanSource(config.Config{Source: "menu", MenuURL: "http://menu.test"})
+		_, err := newPlanSource(context.Background(), config.Config{
+			Source:       "menu",
+			MenuURL:      "http://menu.test",
+			MenuTokenURL: "http://auth.test/token",
+		})
 		require.ErrorIs(t, err, menuapi.ErrMissingCredentials)
 	})
 
 	t.Run("fully configured menu returns a source", func(t *testing.T) {
-		src, err := newPlanSource(config.Config{
-			Source:       "menu",
-			MenuURL:      "http://menu.test",
-			MenuUsername: "user",
-			MenuPassword: "secret",
+		src, err := newPlanSource(context.Background(), config.Config{
+			Source:           "menu",
+			MenuURL:          "http://menu.test",
+			MenuTokenURL:     "http://auth.test/token",
+			MenuClientID:     "client",
+			MenuClientSecret: "secret",
 		})
 		require.NoError(t, err)
 		assert.NotNil(t, src)

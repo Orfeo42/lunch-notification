@@ -1,6 +1,6 @@
 # lunch-notification
 
-Long-running container that, once a day at RUN_AT in TIMEZONE, reads tomorrow's menu from a self-hosted menu app (menu_v2.0) over its HTTP API with basic auth, and ensures one Google Task per meal ("Pranzo: <dishes>", "Cena: <dishes>") due tomorrow.
+Long-running container that, once a day at RUN_AT in TIMEZONE, reads tomorrow's menu from a self-hosted menu app (menu_v2.0) over its HTTP API with an OAuth2 access token (client credentials grant), and ensures one Google Task per meal ("Pranzo: <dishes>", "Cena: <dishes>") due tomorrow.
 
 It lists the saved weeks (`GET /menu/settimane`), picks the one that covers tomorrow (a week is 7 days from its start date, which can be any weekday; if several cover it, the latest start wins), reads it (`GET /menu/settimane/{start}`) and creates one task per meal. The dishes of a meal are joined with " + " (e.g. `Pranzo: Roastbeef + Piselli e purè`). Meals with no dishes, and meals marked with 0 people, are skipped. Placeholders that the menu app saves for slots it could not fill (`Manca ...`) are kept in the task title. If no saved week covers tomorrow, no task is created and it is only logged. Google is used only for Google Tasks.
 
@@ -23,8 +23,9 @@ It is idempotent (re-runs never duplicate tasks) and catches up on startup if to
 | SOURCE | menu | Plan source adapter |
 | TASKS | gtasks | Task writer adapter |
 | MENU_URL | none | Base URL of the menu app, e.g. `https://menu.example.com`; required for menu |
-| MENU_USERNAME | none | Basic auth user; required for menu |
-| MENU_PASSWORD | none | Basic auth password; required for menu |
+| MENU_TOKEN_URL | none | OAuth2 token endpoint, for Keycloak `https://<host>/realms/<realm>/protocol/openid-connect/token`; required for menu |
+| MENU_CLIENT_ID | none | OAuth2 client ID; required for menu |
+| MENU_CLIENT_SECRET | none | OAuth2 client secret; required for menu |
 | TASKLIST_ID | @default | Google Tasks list |
 | GOOGLE_CREDENTIALS_FILE | /data/credentials.json | OAuth client JSON |
 | GOOGLE_TOKEN_FILE | /data/token.json | OAuth token written by `auth` |
@@ -62,11 +63,15 @@ The app runs on the owner's k3s home cluster, deployed by Flux from a separate p
 
 When a GitHub release `vX.Y.Z` is published, CI publishes the amd64 image `ghcr.io/orfeo42/lunch-notification:X.Y.Z` and the Helm chart `oci://ghcr.io/orfeo42/charts/lunch-notification:X.Y.Z`.
 
-The chart lives in `deploy/chart/` (bjw-s common library) and expects an existing Secret `lunch-notification-secrets` with keys `credentials.json`, `token.json`, `menu-username` and `menu-password`. `MENU_URL` is set in the cluster values. After `just auth` produces a new `token.json`, the Secret in the cluster repo must be updated.
+The chart lives in `deploy/chart/` (bjw-s common library) and expects two existing Secrets: `lunch-notification-secrets` with keys `credentials.json` and `token.json`, and `lunch-notification-oidc` with keys `client-id` and `client-secret`. `MENU_URL` and `MENU_TOKEN_URL` are set in the cluster values. After `just auth` produces a new `token.json`, the Secret in the cluster repo must be updated.
+
+### Upgrading from 2.0.0
+
+In the cluster repo, make all of these in the same change: create the Secret `lunch-notification-oidc` with `client-id` and `client-secret`, set `MENU_TOKEN_URL` in the cluster values, remove `menu-username` and `menu-password` from `lunch-notification-secrets` and bump the chart version. Without the new Secret the new pod does not start.
 
 ### Upgrading from 1.0.0
 
-1. In the cluster repo, make all of these in the same change: add `menu-username` and `menu-password` to the Secret, replace `SHEET_ID` with `MENU_URL` in the cluster values (use `https://`, so that the password is not sent in clear text) and bump the chart version. Without the two keys the new pod does not start.
+1. In the cluster repo, make all of these in the same change: create the Secret `lunch-notification-oidc` with `client-id` and `client-secret`, replace `SHEET_ID` with `MENU_URL` and `MENU_TOKEN_URL` in the cluster values (use `https://` for both, so that the client secret and the token are not sent in clear text) and bump the chart version. Without the new Secret the new pod does not start.
 2. Roll out before RUN_AT. A start after RUN_AT runs the job at once, and tasks already created from the old source for tomorrow stay next to the new ones because their titles differ.
 3. A token issued by 1.0.0 keeps the old Google Sheets read permission. It keeps working. To drop that permission, revoke the app in the Google Account's third-party connections, run `just auth` again and update the Secret.
 

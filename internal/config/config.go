@@ -15,8 +15,9 @@ type Config struct {
 	Source                string         `env:"SOURCE"                  envDefault:"menu"`
 	Tasks                 string         `env:"TASKS"                   envDefault:"gtasks"`
 	MenuURL               string         `env:"MENU_URL"`
-	MenuUsername          string         `env:"MENU_USERNAME"`
-	MenuPassword          string         `env:"MENU_PASSWORD"`
+	MenuTokenURL          string         `env:"MENU_TOKEN_URL"`
+	MenuClientID          string         `env:"MENU_CLIENT_ID"`
+	MenuClientSecret      string         `env:"MENU_CLIENT_SECRET"`
 	TasklistID            string         `env:"TASKLIST_ID"             envDefault:"@default"`
 	GoogleCredentialsFile string         `env:"GOOGLE_CREDENTIALS_FILE" envDefault:"/data/credentials.json"`
 	GoogleTokenFile       string         `env:"GOOGLE_TOKEN_FILE"       envDefault:"/data/token.json"`
