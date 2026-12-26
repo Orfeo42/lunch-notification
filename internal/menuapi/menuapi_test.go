@@ -503,6 +503,7 @@ func TestDayPlanToken(t *testing.T) {
 		require.ErrorAs(t, err, &statusErr)
 		assert.Equal(t, http.StatusUnauthorized, statusErr.Code)
 		require.NotErrorIs(t, err, ErrTransport)
+		require.ErrorContains(t, err, `fetch menu token: refused with code "invalid_client"`)
 		assert.NotContains(t, err.Error(), testSecret)
 		assert.Empty(t, api.requests)
 		assert.Equal(t, 1, issuer.requests)

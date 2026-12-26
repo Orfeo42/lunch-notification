@@ -43,7 +43,7 @@ type StatusError struct {
 	Code int
 }
 
-func (e *StatusError) Error() string { return "unexpected menu api status" }
+func (e *StatusError) Error() string { return "unexpected status" }
 
 type Config struct {
 	BaseURL      string
@@ -215,7 +215,8 @@ func (s *Source) get(ctx context.Context, endpoint string) ([]byte, error) {
 	if err != nil {
 		var rejected *oauth2.RetrieveError
 		if errors.As(err, &rejected) {
-			return nil, fmt.Errorf("fetch menu token: %w", &StatusError{Code: rejected.Response.StatusCode})
+			return nil, fmt.Errorf("fetch menu token: refused with code %q: %w",
+				rejected.ErrorCode, &StatusError{Code: rejected.Response.StatusCode})
 		}
 		var urlErr *url.Error
 		if errors.As(err, &urlErr) {
