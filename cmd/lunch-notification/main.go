@@ -134,7 +134,7 @@ func newService(ctx context.Context, cfg config.Config) (*reminder.Service, erro
 	if err != nil {
 		return nil, fmt.Errorf("google client: %w", err)
 	}
-	src, err := newPlanSource(cfg)
+	src, err := newPlanSource(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("plan source: %w", err)
 	}
@@ -145,13 +145,14 @@ func newService(ctx context.Context, cfg config.Config) (*reminder.Service, erro
 	return reminder.New(src, dst), nil
 }
 
-func newPlanSource(cfg config.Config) (reminder.PlanSource, error) {
+func newPlanSource(ctx context.Context, cfg config.Config) (reminder.PlanSource, error) {
 	switch cfg.Source {
 	case "menu":
-		src, err := menuapi.New(&http.Client{Timeout: menuTimeout}, menuapi.Config{
-			BaseURL:  cfg.MenuURL,
-			Username: cfg.MenuUsername,
-			Password: cfg.MenuPassword,
+		src, err := menuapi.New(ctx, &http.Client{Timeout: menuTimeout}, menuapi.Config{
+			BaseURL:      cfg.MenuURL,
+			TokenURL:     cfg.MenuTokenURL,
+			ClientID:     cfg.MenuClientID,
+			ClientSecret: cfg.MenuClientSecret,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("menu source: %w", err)

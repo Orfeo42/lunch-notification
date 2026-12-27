@@ -13,6 +13,9 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/oauth2"
+	"golang.org/x/oauth2/clientcredentials"
+
 	"github.com/orfeo42/lunch-notification/internal/meal"
 	"github.com/orfeo42/lunch-notification/internal/reminder"
 )
@@ -24,8 +27,10 @@ func (e sentinelError) Error() string { return string(e) }
 const (
 	ErrMissingURL         sentinelError = "missing menu url"
 	ErrInvalidURL         sentinelError = "invalid menu url"
-	ErrTransport          sentinelError = "menu api transport failure"
-	ErrMissingCredentials sentinelError = "missing menu user or password"
+	ErrTransport          sentinelError = "transport failure"
+	ErrMissingTokenURL    sentinelError = "missing menu token url"
+	ErrInvalidTokenURL    sentinelError = "invalid menu token url"
+	ErrMissingCredentials sentinelError = "missing menu client id or secret"
 	ErrDayNotInWeek       sentinelError = "day not found in saved week"
 )
 
@@ -38,16 +43,18 @@ type StatusError struct {
 	Code int
 }
 
-func (e *StatusError) Error() string { return "unexpected menu api status" }
+func (e *StatusError) Error() string { return "unexpected status" }
 
 type Config struct {
-	BaseURL  string
-	Username string
-	Password string
+	BaseURL      string
+	TokenURL     string
+	ClientID     string
+	ClientSecret string
 }
 
 type Source struct {
 	client *http.Client
+	tokens oauth2.TokenSource
 	cfg    Config
 }
 
@@ -77,18 +84,35 @@ type week struct {
 	Table     map[string]dayTable `json:"tabella"`
 }
 
-func New(client *http.Client, cfg Config) (*Source, error) {
+func New(ctx context.Context, client *http.Client, cfg Config) (*Source, error) {
 	if cfg.BaseURL == "" {
 		return nil, ErrMissingURL
 	}
-	base, err := url.Parse(cfg.BaseURL)
-	if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.Host == "" {
+	if !isHTTPURL(cfg.BaseURL) {
 		return nil, ErrInvalidURL
 	}
-	if cfg.Username == "" || cfg.Password == "" {
+	if cfg.TokenURL == "" {
+		return nil, ErrMissingTokenURL
+	}
+	if !isHTTPURL(cfg.TokenURL) {
+		return nil, ErrInvalidTokenURL
+	}
+	if cfg.ClientID == "" || cfg.ClientSecret == "" {
 		return nil, ErrMissingCredentials
 	}
-	return &Source{client: client, cfg: cfg}, nil
+	credentials := clientcredentials.Config{
+		ClientID:     cfg.ClientID,
+		ClientSecret: cfg.ClientSecret,
+		TokenURL:     cfg.TokenURL,
+		AuthStyle:    oauth2.AuthStyleInHeader,
+	}
+	tokens := credentials.TokenSource(context.WithValue(ctx, oauth2.HTTPClient, client))
+	return &Source{client: client, tokens: tokens, cfg: cfg}, nil
+}
+
+func isHTTPURL(raw string) bool {
+	parsed, err := url.Parse(raw)
+	return err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != ""
 }
 
 func (s *Source) DayPlan(ctx context.Context, day time.Time) (meal.DayPlan, error) {
@@ -187,7 +211,20 @@ func (s *Source) get(ctx context.Context, endpoint string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("build menu api request: %w", err)
 	}
-	req.SetBasicAuth(s.cfg.Username, s.cfg.Password)
+	token, err := s.tokens.Token()
+	if err != nil {
+		var rejected *oauth2.RetrieveError
+		if errors.As(err, &rejected) {
+			return nil, fmt.Errorf("fetch menu token: error code %q: %w",
+				rejected.ErrorCode, &StatusError{Code: rejected.Response.StatusCode})
+		}
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			return nil, fmt.Errorf("fetch menu token: %w: %w", ErrTransport, err)
+		}
+		return nil, fmt.Errorf("fetch menu token: %w", err)
+	}
+	token.SetAuthHeader(req)
 	req.Header.Set("Accept", "application/json")
 
 	resp, err := s.client.Do(req)
